@@ -1,0 +1,25 @@
+{
+  "rpc": {
+    "host": "0.0.0.0",
+    "port": 5555
+  },
+  "database": {
+    "type": "sqlite",
+    "path": "/data/database"
+  },
+  "datafeed": {
+    "name": "tushare",
+    "token": "${TUSHARE_TOKEN}"
+  },
+  "email": {
+    "smtp_host": "${SMTP_HOST}",
+    "smtp_port": "${SMTP_PORT}",
+    "smtp_user": "${SMTP_USER}",
+    "smtp_password": "${SMTP_PASSWORD}",
+    "alert_email": "${ALERT_EMAIL}"
+  },
+  "logging": {
+    "level": "INFO",
+    "file": "/data/logs/vnpy.log"
+  }
+}

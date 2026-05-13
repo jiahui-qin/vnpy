@@ -1,0 +1,96 @@
+# 多阶段构建 ARM64 Docker 镜像
+# 阶段1: 编译阶段 - 编译 TA-Lib
+FROM --platform=linux/arm64 python:3.10-slim-bookworm AS builder
+
+# 安装编译依赖
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    wget \
+    && rm -rf /var/lib/apt/lists/*
+
+# 下载并编译 TA-Lib
+RUN cd /tmp && \
+    wget http://prdownloads.sourceforge.net/ta-lib/ta-lib-0.4.0-src.tar.gz && \
+    tar -xzf ta-lib-0.4.0-src.tar.gz && \
+    cd ta-lib/ && \
+    ./configure --prefix=/usr/local && \
+    make -j$(nproc) && \
+    make install && \
+    cd /tmp && \
+    rm -rf ta-lib ta-lib-0.4.0-src.tar.gz
+
+# 阶段2: 运行阶段
+FROM --platform=linux/arm64 python:3.10-slim-bookworm
+
+LABEL maintainer="jiahui-qin"
+LABEL description="VNPy ARM64 Docker Image for NAS Deployment"
+
+# 安装运行时依赖
+RUN apt-get update && apt-get install -y \
+    --no-install-recommends \
+    libta-lib0 \
+    sqlite3 \
+    tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+# 从编译阶段复制 TA-Lib
+COPY --from=builder /usr/local/lib/libta_lib* /usr/local/lib/
+COPY --from=builder /usr/local/include/ta-lib/ /usr/local/include/ta-lib/
+RUN ldconfig
+
+# 设置工作目录
+WORKDIR /app
+
+# 创建非 root 用户
+RUN useradd -m -u 1000 -s /bin/bash vnpy
+
+# 复制项目文件
+COPY --chown=vnpy:vnpy pyproject.toml .
+COPY --chown=vnpy:vnpy vnpy/ ./vnpy/
+
+# 安装 Python 依赖
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir \
+    numpy==1.26.4 \
+    pandas==2.2.3 \
+    ta-lib==0.6.3 \
+    PySide6==6.7.3 \
+    aiosmtpd==1.4.6 \
+    requests==2.32.3 \
+    && pip install --no-cache-dir -e .
+
+# 安装 vnpy_tushare
+RUN pip install --no-cache-dir vnpy-tushare==2024.11.23
+
+# 创建数据目录
+RUN mkdir -p /data/database /data/logs && \
+    chown -R vnpy:vnpy /data
+
+# 复制 Docker 相关文件
+COPY --chown=vnpy:vnpy docker/entrypoint.sh /entrypoint.sh
+COPY --chown=vnpy:vnpy config/ /app/config/
+COPY --chown=vnpy:vnpy scripts/ /app/scripts/
+
+RUN chmod +x /entrypoint.sh
+
+# 切换到非 root 用户
+USER vnpy
+
+# 设置环境变量
+ENV TUSHARE_TOKEN=""
+ENV SMTP_HOST=""
+ENV SMTP_PORT=587
+ENV SMTP_USER=""
+ENV SMTP_PASSWORD=""
+ENV ALERT_EMAIL=""
+ENV RPC_PORT=5555
+ENV TZ=Asia/Shanghai
+
+# 配置时区
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+# 暴露 RPC 端口
+EXPOSE 5555
+
+# 入口点
+ENTRYPOINT ["/entrypoint.sh"]
